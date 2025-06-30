@@ -26,6 +26,8 @@ class ChatterboxGUI:
         self.pause_event = threading.Event()
         self.pause_event.set() # Set to True by default (not paused)
 
+
+
         # --- UI Elements ---
         main_frame = tk.Frame(root, bg="#F0F0F0", padx=10, pady=10)
         main_frame.pack(fill=tk.BOTH, expand=True)
@@ -103,8 +105,15 @@ class ChatterboxGUI:
         self.chunks_inner_frame = tk.Frame(self.chunks_canvas, bg="#F0F0F0")
         self.chunks_canvas.create_window((0, 0), window=self.chunks_inner_frame, anchor="nw")
 
-        self.combine_save_button = tk.Button(main_frame, text="Combine and Save All Remaining Audio", command=self._combine_and_save_all, state=tk.DISABLED)
-        self.combine_save_button.pack(fill=tk.X, pady=(10, 5))
+        # Audio control buttons
+        audio_control_frame = tk.Frame(main_frame, bg="#F0F0F0")
+        audio_control_frame.pack(fill=tk.X, pady=(10, 5))
+
+        self.combine_save_button = tk.Button(audio_control_frame, text="Combine and Save All Audio", command=self._combine_and_save_all, state=tk.DISABLED)
+        self.combine_save_button.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
+
+        self.stop_all_audio_button = tk.Button(audio_control_frame, text="Stop All Audio", command=self._stop_playback, bg="#FFE4E1")
+        self.stop_all_audio_button.pack(side=tk.RIGHT)
 
         self.audio_chunks = [] # Stores (chunk_id, text_chunk, audio_data, sample_rate, ui_frame) tuples
         self.chunk_counter = 0 # Unique identifier for each chunk
@@ -344,8 +353,19 @@ class ChatterboxGUI:
         button_frame = tk.Frame(chunk_frame, bg="#F0F0F0")
         button_frame.pack(side=tk.RIGHT)
 
-        play_button = tk.Button(button_frame, text="Play", command=lambda: self._play_chunk(audio_data, sr))
+        # Create play and stop buttons
+        play_button = tk.Button(button_frame, text="Play", state=tk.NORMAL)
         play_button.pack(side=tk.LEFT, padx=2)
+
+        stop_button = tk.Button(button_frame, text="Stop", state=tk.DISABLED, command=self._stop_playback)
+        stop_button.pack(side=tk.LEFT, padx=2)
+
+        # Configure play button command with button references
+        play_button.config(command=lambda: threading.Thread(
+            target=self._play_chunk,
+            args=(audio_data, sr, play_button, stop_button),
+            daemon=True
+        ).start())
 
         delete_button = tk.Button(button_frame, text="Delete", command=lambda cid=chunk_id: self._delete_chunk(cid))
         delete_button.pack(side=tk.LEFT, padx=2)
@@ -356,9 +376,9 @@ class ChatterboxGUI:
 
         # Automatically play the chunk as it's generated if auto-play is enabled
         if self.auto_play_var.get():
-            threading.Thread(target=self._play_chunk, args=(audio_data, sr), daemon=True).start()
+            threading.Thread(target=self._play_chunk, args=(audio_data, sr, play_button, stop_button), daemon=True).start()
 
-    def _play_chunk(self, audio_data, sr):
+    def _play_chunk(self, audio_data, sr, play_button=None, stop_button=None):
         try:
             # Ensure audio_data is a numpy array
             if hasattr(audio_data, 'numpy'):
@@ -366,11 +386,36 @@ class ChatterboxGUI:
             elif hasattr(audio_data, 'detach'):
                 audio_data = audio_data.detach().cpu().numpy()
 
+            # Update button states if provided
+            if play_button:
+                play_button.config(state=tk.DISABLED)
+            if stop_button:
+                stop_button.config(state=tk.NORMAL)
+
             # Play the audio
             sd.play(audio_data, sr)
             sd.wait()
+
+            # Reset button states when playback finishes
+            if play_button:
+                play_button.config(state=tk.NORMAL)
+            if stop_button:
+                stop_button.config(state=tk.DISABLED)
+
         except Exception as e:
             self.status_label.config(text=f"Status: Error playing audio - {e}")
+            # Reset button states on error
+            if play_button:
+                play_button.config(state=tk.NORMAL)
+            if stop_button:
+                stop_button.config(state=tk.DISABLED)
+
+    def _stop_playback(self):
+        """Stop any currently playing audio."""
+        try:
+            sd.stop()
+        except Exception as e:
+            print(f"Error stopping playback: {e}")
 
     def _delete_chunk(self, chunk_id):
         # Find and remove the chunk by ID
