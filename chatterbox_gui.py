@@ -139,7 +139,7 @@ class ChatterboxGUI:
         except Exception as e:
             self.status_label.config(text=f"Status: Error loading model - {e}")
 
-    def _chunk_text(self, text, chunk_size=200):
+    def _chunk_text(self, text, chunk_size=70):
         """Splits text into chunks for stable processing."""
         words = text.split(' ')
         if len(words) <= chunk_size:
