@@ -123,7 +123,9 @@ class ChatterboxGUI:
             self.model = ChatterboxTTS.from_pretrained(self.device)
             if self.model.conds is not None:
                 self.default_voice_combobox.config(state='readonly')
-            self.status_label.config(text="Status: Model loaded. Ready.")
+                self.status_label.config(text="Status: Model loaded. Default voice available.")
+            else:
+                self.status_label.config(text="Status: Model loaded. No default voice - reference audio required.")
         except Exception as e:
             self.status_label.config(text=f"Status: Error loading model - {e}")
 
@@ -156,8 +158,12 @@ class ChatterboxGUI:
             self.status_label.config(text="Status: Error - Text box is empty.")
             return
 
-        if not self.ref_audio_path.get() and self.default_voice_combobox.get() == "Default Voice":
-            self.status_label.config(text="Status: Error - Please select a reference audio file or a default voice.")
+        # Check if we have either a reference audio file OR we can use the default voice
+        has_ref_audio = bool(self.ref_audio_path.get())
+        can_use_default = self.model and self.model.conds is not None
+
+        if not has_ref_audio and not can_use_default:
+            self.status_label.config(text="Status: Error - Please select a reference audio file or ensure default voice is available.")
             return
 
         self.stop_event.clear()
@@ -170,9 +176,12 @@ class ChatterboxGUI:
         self.progress_bar['value'] = 0
 
         # Retrieve settings
+        # Only use audio_prompt_path if a reference audio file is selected
+        audio_prompt_path = self.ref_audio_path.get() if self.ref_audio_path.get() else None
+
         settings = {
             "text": text,
-            "audio_prompt_path": self.ref_audio_path.get() if self.ref_audio_path.get() else None,
+            "audio_prompt_path": audio_prompt_path,
             "exaggeration": float(self.exaggeration_scale.get()),
             "cfg_weight": float(self.cfg_scale.get()),
             "save_option": True # Always save for now
@@ -240,16 +249,21 @@ class ChatterboxGUI:
                 continue
 
             try:
-                wav = self.model.generate(
-                    chunk,
-                    audio_prompt_path=settings["audio_prompt_path"],
-                    exaggeration=settings["exaggeration"],
-                    temperature=0.8, # Default value
-                    cfg_weight=settings["cfg_weight"],
-                    min_p=0.05, # Default value
-                    top_p=1.0, # Default value
-                    repetition_penalty=1.2 # Default value
-                )
+                # Prepare generation parameters
+                gen_params = {
+                    "exaggeration": settings["exaggeration"],
+                    "temperature": 0.8, # Default value
+                    "cfg_weight": settings["cfg_weight"],
+                    "min_p": 0.05, # Default value
+                    "top_p": 1.0, # Default value
+                    "repetition_penalty": 1.2 # Default value
+                }
+
+                # Only add audio_prompt_path if we have a reference audio file
+                if settings["audio_prompt_path"]:
+                    gen_params["audio_prompt_path"] = settings["audio_prompt_path"]
+
+                wav = self.model.generate(chunk, **gen_params)
                 sr = self.model.sr
                 # Ensure we have a numpy array for audio playback
                 if hasattr(wav, 'squeeze'):
