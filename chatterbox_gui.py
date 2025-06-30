@@ -61,6 +61,12 @@ class ChatterboxGUI:
         self.cfg_scale.set(0.5)
         self.cfg_scale.pack(fill=tk.X)
 
+        # Auto-play option
+        self.auto_play_var = tk.BooleanVar(value=True)
+        self.auto_play_checkbox = tk.Checkbutton(main_frame, text="Auto-play audio chunks as they're generated",
+                                                variable=self.auto_play_var, bg="#F0F0F0")
+        self.auto_play_checkbox.pack(anchor="w", pady=(10,0))
+
         # Action buttons frame
         action_frame = tk.Frame(main_frame, bg="#F0F0F0")
         action_frame.pack(fill=tk.X, pady=(20, 10))
@@ -178,9 +184,9 @@ class ChatterboxGUI:
     def stop_audio(self):
         """Signals the audio thread to stop."""
         if not (self.audio_thread and self.audio_thread.is_alive()):
-            self._reset_ui()
             self.status_label.config(text="Status: Ready")
             return
+        self._reset_ui()
 
         self.status_label.config(text="Status: Stopping...")
         self.stop_event.set()
@@ -245,11 +251,15 @@ class ChatterboxGUI:
                     repetition_penalty=1.2 # Default value
                 )
                 sr = self.model.sr
-                samples = wav.squeeze(0).numpy()
+                # Ensure we have a numpy array for audio playback
+                if hasattr(wav, 'squeeze'):
+                    samples = wav.squeeze(0).detach().cpu().numpy()
+                else:
+                    samples = wav
 
                 if sample_rate is None:
                     sample_rate = sr
-                
+
                 self.gui_queue.put(("add_chunk", chunk, samples, sr))
 
             except Exception as e:
@@ -260,9 +270,7 @@ class ChatterboxGUI:
 
         self.gui_queue.put(("done", "Processing finished."))
 
-    def _finalize_processing(self, final_audio, sample_rate, settings):
-        """Handles saving the audio file and cleaning up the UI."""
-        pass # No longer needed as chunks are handled individually
+
 
     def check_queue(self):
         """Periodically checks the queue for messages from the worker thread."""
@@ -285,8 +293,10 @@ class ChatterboxGUI:
                     self._add_chunk_to_ui(text_chunk, audio_data, sr)
                 elif msg_type == "done":
                     self.status_label.config(text=f"Status: {payload[0]}")
-                    self._reset_ui()
                     self.combine_save_button.config(state=tk.NORMAL)
+                    self.generate_button.config(state=tk.NORMAL)
+                    self.stop_button.config(state=tk.DISABLED)
+                    self.pause_button.config(state=tk.DISABLED)
 
         except Empty:
             pass
@@ -324,9 +334,23 @@ class ChatterboxGUI:
         self.chunks_canvas.update_idletasks()
         self.chunks_canvas.config(scrollregion=self.chunks_canvas.bbox("all"))
 
+        # Automatically play the chunk as it's generated if auto-play is enabled
+        if self.auto_play_var.get():
+            threading.Thread(target=self._play_chunk, args=(audio_data, sr), daemon=True).start()
+
     def _play_chunk(self, audio_data, sr):
-        sd.play(audio_data, sr)
-        sd.wait()
+        try:
+            # Ensure audio_data is a numpy array
+            if hasattr(audio_data, 'numpy'):
+                audio_data = audio_data.numpy()
+            elif hasattr(audio_data, 'detach'):
+                audio_data = audio_data.detach().cpu().numpy()
+
+            # Play the audio
+            sd.play(audio_data, sr)
+            sd.wait()
+        except Exception as e:
+            self.status_label.config(text=f"Status: Error playing audio - {e}")
 
     def _delete_chunk(self, chunk_frame, text_chunk, audio_data, sr):
         chunk_frame.destroy()
