@@ -17,7 +17,7 @@ class ChatterboxGUI:
         self.root = root
         self.root.title("Chatterbox GUI")
         self.root.configure(bg="#F0F0F0")
-        self.root.geometry("650x650")
+        self.root.geometry("600x1200")
 
         # --- Threading & Events ---
         self.audio_thread = None
@@ -106,7 +106,8 @@ class ChatterboxGUI:
         self.combine_save_button = tk.Button(main_frame, text="Combine and Save All Remaining Audio", command=self._combine_and_save_all, state=tk.DISABLED)
         self.combine_save_button.pack(fill=tk.X, pady=(10, 5))
 
-        self.audio_chunks = [] # Stores (text_chunk, audio_data, sample_rate, ui_frame) tuples
+        self.audio_chunks = [] # Stores (chunk_id, text_chunk, audio_data, sample_rate, ui_frame) tuples
+        self.chunk_counter = 0 # Unique identifier for each chunk
 
         # Initialize Chatterbox
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -326,9 +327,14 @@ class ChatterboxGUI:
         for widget in self.chunks_inner_frame.winfo_children():
             widget.destroy()
         self.audio_chunks = []
+        self.chunk_counter = 0  # Reset chunk counter
         self.combine_save_button.config(state=tk.DISABLED)
 
     def _add_chunk_to_ui(self, text_chunk, audio_data, sr):
+        # Generate unique ID for this chunk
+        chunk_id = self.chunk_counter
+        self.chunk_counter += 1
+
         chunk_frame = tk.Frame(self.chunks_inner_frame, bd=2, relief="groove", padx=5, pady=5, bg="#F0F0F0")
         chunk_frame.pack(fill=tk.X, pady=2)
 
@@ -341,10 +347,10 @@ class ChatterboxGUI:
         play_button = tk.Button(button_frame, text="Play", command=lambda: self._play_chunk(audio_data, sr))
         play_button.pack(side=tk.LEFT, padx=2)
 
-        delete_button = tk.Button(button_frame, text="Delete", command=lambda: self._delete_chunk(chunk_frame, text_chunk, audio_data, sr))
+        delete_button = tk.Button(button_frame, text="Delete", command=lambda cid=chunk_id: self._delete_chunk(cid))
         delete_button.pack(side=tk.LEFT, padx=2)
 
-        self.audio_chunks.append((text_chunk, audio_data, sr, chunk_frame))
+        self.audio_chunks.append((chunk_id, text_chunk, audio_data, sr, chunk_frame))
         self.chunks_canvas.update_idletasks()
         self.chunks_canvas.config(scrollregion=self.chunks_canvas.bbox("all"))
 
@@ -366,11 +372,25 @@ class ChatterboxGUI:
         except Exception as e:
             self.status_label.config(text=f"Status: Error playing audio - {e}")
 
-    def _delete_chunk(self, chunk_frame, text_chunk, audio_data, sr):
-        chunk_frame.destroy()
-        self.audio_chunks.remove((text_chunk, audio_data, sr, chunk_frame))
-        self.chunks_canvas.update_idletasks()
-        self.chunks_canvas.config(scrollregion=self.chunks_canvas.bbox("all"))
+    def _delete_chunk(self, chunk_id):
+        # Find and remove the chunk by ID
+        chunk_to_remove = None
+        for chunk in self.audio_chunks:
+            if chunk[0] == chunk_id:  # chunk[0] is the chunk_id
+                chunk_to_remove = chunk
+                break
+
+        if chunk_to_remove:
+            # Destroy the UI frame
+            chunk_frame = chunk_to_remove[4]  # chunk[4] is the ui_frame
+            chunk_frame.destroy()
+
+            # Remove from the list
+            self.audio_chunks.remove(chunk_to_remove)
+
+            # Update canvas
+            self.chunks_canvas.update_idletasks()
+            self.chunks_canvas.config(scrollregion=self.chunks_canvas.bbox("all"))
 
     def _combine_and_save_all(self):
         if not self.audio_chunks:
@@ -380,7 +400,8 @@ class ChatterboxGUI:
         all_samples = []
         sample_rate = None
 
-        for _, audio_data, sr, _ in self.audio_chunks:
+        # Updated to work with new tuple structure: (chunk_id, text_chunk, audio_data, sr, ui_frame)
+        for _, _, audio_data, sr, _ in self.audio_chunks:
             if sample_rate is None:
                 sample_rate = sr
             elif sample_rate != sr:
