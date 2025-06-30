@@ -17,7 +17,7 @@ class ChatterboxGUI:
         self.root = root
         self.root.title("Chatterbox GUI")
         self.root.configure(bg="#F0F0F0")
-        self.root.geometry("600x1200")
+        self.root.geometry("800x1200")
 
         # --- Threading & Events ---
         self.audio_thread = None
