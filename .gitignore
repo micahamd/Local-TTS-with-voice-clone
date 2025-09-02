@@ -1,7 +1,9 @@
 # Ignore everything
 *
 
-# But track the specific file you want
+# But track the specific files you want
+!README.md
+!requirements.txt
 !chatterbox_gui.py
 
 # Also track .gitignore itself
